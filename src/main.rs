@@ -8,7 +8,7 @@ use clap_complete::CompleteEnv;
 use config::Config;
 use std::{env, process};
 use utils::casing::convert_case;
-use utils::template::{journal_entries, template_entries};
+use utils::template::{journal_entries, note_template_entries};
 
 mod cli;
 mod config;
@@ -75,7 +75,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         SubCommand::List(args) => match &args.target {
             ListTarget::Templates(output) => {
-                let templates = template_entries()?;
+                let templates = note_template_entries()?;
                 if output.json {
                     println!("{}", serde_json::to_string_pretty(&templates)?);
                 } else {

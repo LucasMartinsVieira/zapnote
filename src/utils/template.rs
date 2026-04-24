@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -55,6 +56,15 @@ pub fn template_entries() -> Result<Vec<TemplateEntry>, Box<dyn std::error::Erro
         .collect())
 }
 
+pub fn note_template_entries() -> Result<Vec<TemplateEntry>, Box<dyn std::error::Error>> {
+    let journal_template_names = journal_template_names()?;
+
+    Ok(template_entries()?
+        .into_iter()
+        .filter(|entry| !journal_template_names.contains(&entry.name))
+        .collect())
+}
+
 pub fn journal_entries() -> Result<Vec<JournalEntry>, Box<dyn std::error::Error>> {
     let config = Config::read()?;
     Ok(config
@@ -67,6 +77,13 @@ pub fn journal_entries() -> Result<Vec<JournalEntry>, Box<dyn std::error::Error>
             template: entry.template,
             folder_path: entry.folder_path,
         })
+        .collect())
+}
+
+fn journal_template_names() -> Result<HashSet<String>, Box<dyn std::error::Error>> {
+    Ok(journal_entries()?
+        .into_iter()
+        .map(|entry| entry.template)
         .collect())
 }
 

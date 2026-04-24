@@ -87,7 +87,9 @@ fn list_templates_json_returns_structured_entries() {
     assert!(output.status.success());
 
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("\"name\": \"daily\""));
+    assert!(stdout.contains("\"name\": \"meeting\""));
+    assert!(!stdout.contains("\"name\": \"daily\""));
+    assert!(!stdout.contains("\"name\": \"weekly\""));
     assert!(stdout.contains("\"path\":"));
 }
 
@@ -245,9 +247,9 @@ fn dynamic_bash_completion_lists_note_templates() {
 
     let stdout = String::from_utf8(output.stdout).unwrap();
     let lines = stdout.lines().collect::<Vec<_>>();
-    assert!(lines.contains(&"daily"));
     assert!(lines.contains(&"meeting"));
-    assert!(lines.contains(&"weekly"));
+    assert!(!lines.contains(&"daily"));
+    assert!(!lines.contains(&"weekly"));
 }
 
 #[test]

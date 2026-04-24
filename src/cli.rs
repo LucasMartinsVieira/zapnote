@@ -10,7 +10,7 @@ use clap_complete::{
     CompleteEnv,
 };
 
-use crate::utils::template::{journal_entries, template_entries};
+use crate::utils::template::{journal_entries, note_template_entries};
 
 /// A Second Brain helper
 #[derive(Parser)]
@@ -151,7 +151,7 @@ pub fn print_completion_registration(shell: Shell) -> Result<(), Box<dyn std::er
 }
 
 fn note_template_candidates() -> Vec<String> {
-    template_entries()
+    note_template_entries()
         .unwrap_or_default()
         .into_iter()
         .map(|entry| entry.name)
