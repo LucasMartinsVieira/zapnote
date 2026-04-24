@@ -1,9 +1,12 @@
-use crate::cli::{parse_cli, ListTarget, SubCommand};
+use crate::cli::{
+    init_config_path_env_from_args, parse_cli, print_completion_registration, ListTarget,
+    SubCommand,
+};
 use crate::journal::*;
 use crate::note::*;
-use clap_complete::aot::generate;
+use clap_complete::CompleteEnv;
 use config::Config;
-use std::{env, io, process};
+use std::{env, process};
 use utils::casing::convert_case;
 use utils::template::{journal_entries, template_entries};
 
@@ -27,6 +30,9 @@ fn main() {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    init_config_path_env_from_args();
+    CompleteEnv::with_factory(cli::build_cli).complete();
+
     let cli = match parse_cli() {
         Ok(cli) => cli,
         Err(err) => err.exit(),
@@ -65,9 +71,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         SubCommand::Completion(args) => {
-            let mut cmd = cli::build_cli();
-            let command_name = cmd.get_name().to_string();
-            generate(args.shell, &mut cmd, command_name, &mut io::stdout());
+            print_completion_registration(args.shell)?;
         }
         SubCommand::List(args) => match &args.target {
             ListTarget::Templates(output) => {

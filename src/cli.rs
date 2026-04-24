@@ -7,6 +7,7 @@ use clap::{
 use clap_complete::{
     aot::Shell,
     engine::{ArgValueCompleter, CompletionCandidate},
+    CompleteEnv,
 };
 
 use crate::utils::template::{journal_entries, template_entries};
@@ -89,12 +90,16 @@ impl JournalArgs {
 }
 
 pub fn parse_cli() -> Result<Cli, clap::Error> {
-    if let Some(config_path) = config_path_from_args() {
-        env::set_var("ZAPNOTE_CONFIG_PATH", config_path);
-    }
+    init_config_path_env_from_args();
 
     let matches = build_cli().try_get_matches()?;
     Cli::from_arg_matches(&matches)
+}
+
+pub fn init_config_path_env_from_args() {
+    if let Some(config_path) = config_path_from_args() {
+        env::set_var("ZAPNOTE_CONFIG_PATH", config_path);
+    }
 }
 
 pub fn build_cli() -> Command {
@@ -128,6 +133,21 @@ pub fn build_cli() -> Command {
             }
         })
     })
+}
+
+pub fn print_completion_registration(shell: Shell) -> Result<(), Box<dyn std::error::Error>> {
+    let current_dir = env::current_dir()?;
+    let completer = env::current_exe()?;
+
+    env::set_var("COMPLETE", shell.to_string());
+    let result = CompleteEnv::with_factory(build_cli)
+        .bin("zn")
+        .completer(completer.to_string_lossy().into_owned())
+        .try_complete(["zn"], Some(current_dir.as_path()))
+        .map(|_| ());
+    env::remove_var("COMPLETE");
+
+    result.map_err(Into::into)
 }
 
 fn note_template_candidates() -> Vec<String> {

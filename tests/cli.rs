@@ -68,6 +68,17 @@ fn run_zn_raw(args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
+fn run_zn_raw_with_env(args: &[&str], envs: &[(&str, &str)]) -> std::process::Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_zn"));
+    command.args(args);
+
+    for (key, value) in envs {
+        command.env(key, value);
+    }
+
+    command.output().unwrap()
+}
+
 #[test]
 fn list_templates_json_returns_structured_entries() {
     let (_temp_dir, config_path) = test_env();
@@ -190,10 +201,82 @@ fn completion_output_uses_zn_binary_name() {
     assert!(output.status.success());
 
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("_zn()"));
-    assert!(stdout.contains("cmd=\"zn\""));
-    assert!(!stdout.contains("_zapnote()"));
-    assert!(!stdout.contains("cmd=\"zapnote\""));
+    assert!(stdout.contains("_clap_complete_zn()"));
+    assert!(stdout.contains("COMPLETE=\"bash\""));
+    assert!(stdout.contains("complete -o nospace -o bashdefault"));
+    assert!(stdout.contains(env!("CARGO_BIN_EXE_zn")));
+    assert!(!stdout.contains("_clap_complete_zapnote()"));
+}
+
+#[test]
+fn fish_completion_uses_current_executable_as_completer() {
+    let output = run_zn_raw(&["completion", "fish"]);
+
+    assert!(output.status.success());
+
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("--command zn"));
+    assert!(stdout.contains(env!("CARGO_BIN_EXE_zn")));
+    assert!(!stdout.contains("COMPLETE=fish zn --"));
+}
+
+#[test]
+fn dynamic_bash_completion_lists_note_templates() {
+    let (_temp_dir, config_path) = test_env();
+    let output = run_zn_raw_with_env(
+        &[
+            "--config",
+            config_path.to_str().unwrap(),
+            "--",
+            "zn",
+            "note",
+            "",
+        ],
+        &[
+            ("COMPLETE", "bash"),
+            ("_CLAP_COMPLETE_INDEX", "2"),
+            ("_CLAP_COMPLETE_COMP_TYPE", "9"),
+            ("_CLAP_COMPLETE_SPACE", "true"),
+            ("_CLAP_IFS", "\n"),
+        ],
+    );
+
+    assert!(output.status.success());
+
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let lines = stdout.lines().collect::<Vec<_>>();
+    assert!(lines.contains(&"daily"));
+    assert!(lines.contains(&"meeting"));
+    assert!(lines.contains(&"weekly"));
+}
+
+#[test]
+fn dynamic_bash_completion_lists_journal_names() {
+    let (_temp_dir, config_path) = test_env();
+    let output = run_zn_raw_with_env(
+        &[
+            "--config",
+            config_path.to_str().unwrap(),
+            "--",
+            "zn",
+            "journal",
+            "",
+        ],
+        &[
+            ("COMPLETE", "bash"),
+            ("_CLAP_COMPLETE_INDEX", "2"),
+            ("_CLAP_COMPLETE_COMP_TYPE", "9"),
+            ("_CLAP_COMPLETE_SPACE", "true"),
+            ("_CLAP_IFS", "\n"),
+        ],
+    );
+
+    assert!(output.status.success());
+
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let lines = stdout.lines().collect::<Vec<_>>();
+    assert!(lines.contains(&"day"));
+    assert!(lines.contains(&"week"));
 }
 
 #[test]
