@@ -42,7 +42,21 @@ $ zn journal week --date 2026-W1
 $ zn journal day --offset -1 day
 $ zn media book "Atomic Habits"
 $ zn media movie "The Matrix"
+$ zn browse
+$ zn browse ~/another-vault
 ```
+
+`zn browse [ROOT]` opens a compact Ratatui table under `ROOT`, or under `general.note_folder_path` when omitted. By default it shows only filename and tags. Use `f` to choose the filter field (filename, filepath, or tag), `/` to enter a query, `s` to reverse filename order, arrow keys or `j`/`k` to move, Enter to open the selected note in the configured editor, and `q` to quit. The selected file appears in a preview pane. Notes without valid YAML frontmatter remain visible with a warning.
+
+The global `[browse]` config controls the view and columns:
+
+```toml
+[browse]
+view = "table"
+fields = ["filename", "tags", "bookStatus"]
+```
+
+Use `filename` and `filepath` for file values, `tags` for Markdown frontmatter tags, and any other field name to show that frontmatter property. Table is the only implemented view currently; cards and Kanban can be added over the same note scanner and fields.
 
 `zn media book <query...>` searches Open Library; `zn media movie <query...>` searches OMDb. Select a numbered result to create a note in the regular note folder. `--no-editor` prints the resulting path. Movie lookup requires an OMDb API key, set as `OMDB_API_KEY` or `media.omdb_api_key` in the config.
 

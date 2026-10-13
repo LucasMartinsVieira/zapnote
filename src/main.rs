@@ -16,6 +16,7 @@ mod errors;
 mod journal;
 mod media;
 mod note;
+mod tui;
 mod utils;
 
 fn main() {
@@ -77,6 +78,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if cli.no_editor {
                 println!("{path}");
             }
+        }
+        SubCommand::Browse(args) => {
+            let root = match &args.root {
+                Some(root) => root.clone(),
+                None => std::path::PathBuf::from(utils::command_folder_path(config::Sub::Note)?),
+            };
+            tui::browse(&root)?;
         }
         SubCommand::Completion(args) => {
             print_completion_registration(args.shell)?;

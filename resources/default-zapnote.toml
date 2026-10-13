@@ -26,3 +26,8 @@ folder_path = "weekly"
 book_template = "book"
 movie_template = "movie"
 # omdb_api_key = ""
+
+# Global configuration for `zn browse`.
+[browse]
+view = "table"                  # Supported: table
+fields = ["filename", "tags"] # Frontmatter fields can also be listed here, e.g. "author".

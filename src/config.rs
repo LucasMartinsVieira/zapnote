@@ -14,6 +14,32 @@ pub struct Config {
     pub general: GeneralConfig,
     pub journal: Option<Vec<JournalConfig>>,
     pub media: Option<MediaConfig>,
+    pub browse: Option<BrowseConfig>,
+}
+
+#[derive(Deserialize)]
+pub struct BrowseConfig {
+    #[serde(default = "default_browse_view")]
+    pub view: String,
+    #[serde(default = "default_browse_fields")]
+    pub fields: Vec<String>,
+}
+
+impl Default for BrowseConfig {
+    fn default() -> Self {
+        Self {
+            view: default_browse_view(),
+            fields: default_browse_fields(),
+        }
+    }
+}
+
+fn default_browse_view() -> String {
+    "table".to_string()
+}
+
+fn default_browse_fields() -> Vec<String> {
+    vec!["filename".to_string(), "tags".to_string()]
 }
 
 #[derive(Deserialize)]

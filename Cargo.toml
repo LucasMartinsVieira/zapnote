@@ -14,15 +14,18 @@ clap_complete = "4.5.65"
 
 [dependencies]
 chrono = "0.4.38"
+crossterm = "0.27"
 clap = { version = "4.5.7", features = ["derive"] }
 clap_complete = { version = "4.5.65", features = ["unstable-dynamic"] }
 convert_case = "0.7.1"
 directories = "5.0.1"
 nix = { version = "0.29.0", features = ["process"] }
+ratatui = "0.26"
 regex = "1.11.1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 serde = { version = "1.0.203", features = ["derive"] }
 serde_json = "1.0.120"
+serde_yaml = "0.9"
 toml = "0.8.14"
 
 [[bin]]
