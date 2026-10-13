@@ -34,6 +34,8 @@ pub enum SubCommand {
     /// Create a journal note
     #[command(alias = "j")]
     Journal(JournalArgs),
+    /// Search media metadata and create a media note
+    Media(MediaArgs),
     /// Generate shell completion scripts
     Completion(CompletionArgs),
     /// List metadata for templates and journals
@@ -56,6 +58,20 @@ pub struct JournalArgs {
     pub date: Option<String>,
     #[arg(long, num_args = 1..=2, allow_hyphen_values = true)]
     pub offset: Option<Vec<String>>,
+}
+
+#[derive(Args)]
+pub struct MediaArgs {
+    #[arg(value_enum)]
+    pub media_type: MediaType,
+    #[arg(required = true, num_args = 1..)]
+    pub query: Vec<String>,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum MediaType {
+    Book,
+    Movie,
 }
 
 #[derive(Args)]

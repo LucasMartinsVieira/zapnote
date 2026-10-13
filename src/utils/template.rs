@@ -127,7 +127,7 @@ pub fn check_template(template: &str) -> Result<(), Box<dyn std::error::Error>> 
     Ok(())
 }
 
-pub fn template_file_contents(template: String, context: &TemplateContext) -> Option<String> {
+pub fn template_file_contents(template: &str, context: &TemplateContext) -> Option<String> {
     let template_folder_path = template_folder_path().ok();
 
     if let Some(path) = template_folder_path {
@@ -146,19 +146,19 @@ pub fn template_file_contents(template: String, context: &TemplateContext) -> Op
 }
 
 pub fn write_template_to_file(
-    full_path: String,
-    template: String,
+    full_path: &str,
+    template: &str,
     context: &TemplateContext,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let template_file_contents = template_file_contents(template.clone(), context)
+    let template_file_contents = template_file_contents(template, context)
         .ok_or_else(|| io::Error::other(format!("failed to load template '{template}'")))?;
 
-    if let Some(parent) = Path::new(&full_path).parent() {
+    if let Some(parent) = Path::new(full_path).parent() {
         fs::create_dir_all(parent)?;
     }
 
-    fs::write(&full_path, template_file_contents)?;
-    open_path_in_editor(&full_path)?;
+    fs::write(full_path, template_file_contents)?;
+    open_path_in_editor(full_path)?;
 
     Ok(())
 }
@@ -176,7 +176,7 @@ pub fn insert_template_to_file(
 
     let context = TemplateContext::new(name, chrono::Local::now().date_naive());
 
-    write_template_to_file(full_path.clone(), template, &context)?;
+    write_template_to_file(&full_path, &template, &context)?;
     Ok(full_path)
 }
 
@@ -199,7 +199,7 @@ pub fn insert_template_journal(
 
     let context = TemplateContext::new(date_formatted, reference_date);
 
-    write_template_to_file(full_path.clone(), journal.template.clone(), &context)?;
+    write_template_to_file(&full_path, &journal.template, &context)?;
     Ok(full_path)
 }
 

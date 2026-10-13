@@ -14,6 +14,7 @@ mod cli;
 mod config;
 mod errors;
 mod journal;
+mod media;
 mod note;
 mod utils;
 
@@ -66,6 +67,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         SubCommand::Journal(args) => {
             let offset = args.offset_value();
             let path = handle_journal_command(&args.name, args.date.as_deref(), offset.as_deref())?;
+            if cli.no_editor {
+                println!("{path}");
+            }
+        }
+        SubCommand::Media(args) => {
+            let query = args.query.join(" ");
+            let path = media::create_media_note(args.media_type, &query)?;
             if cli.no_editor {
                 println!("{path}");
             }

@@ -19,3 +19,10 @@ name = "week"         # Usage: `zn journal week --date 2026-W1`
 format = "%G-W%V"     # Produces ISO week names like "2026-W16"
 template = "weekly"
 folder_path = "weekly"
+
+# Media note templates live in template_folder_path as book.md and movie.md.
+# OMDb key can be set here or supplied as the OMDB_API_KEY environment variable.
+[media]
+book_template = "book"
+movie_template = "movie"
+# omdb_api_key = ""

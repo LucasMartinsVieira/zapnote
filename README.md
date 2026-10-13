@@ -40,7 +40,17 @@ $ zn journal day
 $ zn journal day --date 2026-04-19
 $ zn journal week --date 2026-W1
 $ zn journal day --offset -1 day
+$ zn media book "Atomic Habits"
+$ zn media movie "The Matrix"
 ```
+
+`zn media book <query...>` searches Open Library; `zn media movie <query...>` searches OMDb. Select a numbered result to create a note in the regular note folder. `--no-editor` prints the resulting path. Movie lookup requires an OMDb API key, set as `OMDB_API_KEY` or `media.omdb_api_key` in the config.
+
+Media templates are ordinary Markdown templates in `general.template_folder_path`. Copy the starter templates from `resources/media-templates/book.md` and `resources/media-templates/movie.md` into that folder, then customize them. Configure alternate template names with `[media] book_template = "..."` and `movie_template = "..."`.
+
+For isolated local use, `test-fixtures/media/zapnote.toml` points to fixture templates and an ignored `test-fixtures/runtime/notes` output folder. Run commands from the repository root with `--config test-fixtures/media/zapnote.toml`; this keeps generated notes out of your configured vault.
+
+Book fields come from Open Library search and selected-edition data; unavailable provider fields render empty. Book files use `Title (author).md` when author is available. Movie files use `Title (year).md`; cast, genres, directors, writers, and studios render as YAML sequences. See [Open Library Search API](https://openlibrary.org/dev/docs/api/search) and [OMDb usage](https://www.omdbapi.com/).
 
 ## Templates
 
