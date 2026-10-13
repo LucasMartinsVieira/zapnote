@@ -46,17 +46,37 @@ $ zn browse
 $ zn browse ~/another-vault
 ```
 
-`zn browse [ROOT]` opens a compact Ratatui table under `ROOT`, or under `general.note_folder_path` when omitted. By default it shows only filename and tags. Use `f` to choose the filter field (filename, filepath, or tag), `/` to enter a query, `s` to reverse filename order, arrow keys or `j`/`k` to move, Enter to open the selected note in the configured editor, and `q` to quit. The selected file appears in a preview pane. Notes without valid YAML frontmatter remain visible with a warning.
+`zn browse [ROOT]` opens a compact Ratatui browser under `ROOT`, or under `general.note_folder_path` when omitted. It displays a preview pane, and supports table and Kanban profiles. Use `v` to cycle configured profiles. Use `f` or Tab to choose a configured filter field, `/` to enter a query, `s` to reverse filename order, arrow keys or `j`/`k` to move, Enter to open the selected note in the configured editor, and `q` to quit. Notes without valid YAML frontmatter remain visible with a warning.
 
-The global `[browse]` config controls the view and columns:
+Define named views under `[[browse.views]]`. The `view` setting selects the initial profile, and `v` cycles through them. `fields` names frontmatter values to show; `filename`, `filepath`, and `tags` are built in. `filter_fields` controls the fields selectable with `f` or Tab. In a table view, `group_by` sets the initial grouping field; grouping starts off, `g` toggles it, and `G` opens an on-screen picker. The picker offers fields from the view and note frontmatter. In a Kanban view, `group_by` splits notes into lanes and is required.
 
 ```toml
 [browse]
 view = "table"
+filter_fields = ["filename", "filepath", "tags"]
+
+[[browse.views]]
+name = "table"
+type = "table"
 fields = ["filename", "tags", "bookStatus"]
+group_by = "bookStatus" # Optional initial field; press `g` to group or `G` to choose another.
+
+[[browse.views]]
+name = "status-board"
+type = "kanban"
+fields = ["filename", "author"]
+group_by = "bookStatus"
 ```
 
-Use `filename` and `filepath` for file values, `tags` for Markdown frontmatter tags, and any other field name to show that frontmatter property. Table is the only implemented view currently; cards and Kanban can be added over the same note scanner and fields.
+Profiles are independent, so each can have its own view type, fields, and grouping. Existing configurations using the legacy table setting and one global `fields` list remain supported.
+
+To try the browser without using your usual vault, run this from the repository root:
+
+```sh
+cargo run -- --config test-fixtures/browse/zapnote.toml browse
+```
+
+The demo config points to sample notes under `test-fixtures/browse/notes` and starts in table view with grouping configured but off. Press `g` to toggle table grouping, then `v` to switch to its Kanban status board. Try `/` with a filename, `f` or Tab to change the filter field, arrow keys to move, and `q` to quit. Pressing Enter opens a sample note in your configured editor.
 
 `zn media book <query...>` searches Open Library; `zn media movie <query...>` searches OMDb. Select a numbered result to create a note in the regular note folder. `--no-editor` prints the resulting path. Movie lookup requires an OMDb API key, set as `OMDB_API_KEY` or `media.omdb_api_key` in the config.
 

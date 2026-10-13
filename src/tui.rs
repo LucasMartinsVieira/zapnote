@@ -1,4 +1,4 @@
-use crate::config::Config;
+use crate::config::{BrowseConfig, Config};
 use crossterm::{
     event::{self, Event, KeyCode, KeyEventKind},
     execute,
@@ -6,15 +6,18 @@ use crossterm::{
 };
 use ratatui::{
     backend::CrosstermBackend,
-    layout::{Constraint, Direction, Layout},
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, Wrap},
+    widgets::{
+        Block, Borders, Cell, Clear, List, ListItem, ListState, Paragraph, Row, Table, TableState,
+        Wrap,
+    },
     Frame, Terminal,
 };
 use serde_yaml::Value;
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fs,
     io::{self, Stdout},
     path::{Path, PathBuf},
@@ -32,55 +35,85 @@ struct NoteRow {
     warning: Option<String>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum FilterBy {
     Filename,
     Filepath,
     Tag,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ViewMode {
+    Table,
+    Kanban,
+}
+
+#[derive(Clone)]
+struct BrowseView {
+    name: String,
+    mode: ViewMode,
+    fields: Vec<String>,
+    group_by: Option<String>,
+}
+
+type ParsedBrowseConfig = (Vec<BrowseView>, usize, Vec<FilterBy>);
+
 struct App {
     rows: Vec<NoteRow>,
     root: PathBuf,
-    columns: Vec<String>,
+    views: Vec<BrowseView>,
+    active_view: usize,
     filter: String,
     editing_filter: bool,
     filter_by: FilterBy,
+    filter_fields: Vec<FilterBy>,
     selected: usize,
     reverse: bool,
+    grouped_tables: HashSet<String>,
+    table_group_fields: HashMap<String, String>,
+    selecting_group_field: bool,
+    selected_group_field: usize,
     message: String,
+}
+
+impl App {
+    fn active_view(&self) -> &BrowseView {
+        &self.views[self.active_view]
+    }
 }
 
 pub fn browse(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::read()?;
     let browse_config = config.browse.unwrap_or_default();
-    if !browse_config.view.eq_ignore_ascii_case("table") {
-        return Err(format!(
-            "browse view '{}' is not available yet; use view = \"table\"",
-            browse_config.view
-        )
-        .into());
-    }
+    let (views, active_view, filter_fields) = parse_browse_config(browse_config)?;
+    let table_group_fields = views
+        .iter()
+        .filter_map(|view| {
+            view.group_by
+                .as_ref()
+                .map(|field| (view.name.clone(), field.clone()))
+        })
+        .collect();
 
     let mut rows = Vec::new();
     scan_directory(root, &mut rows)?;
     rows.sort_by(|a, b| a.filename.to_lowercase().cmp(&b.filename.to_lowercase()));
 
-    let columns = if browse_config.fields.is_empty() {
-        vec!["filename".to_string(), "tags".to_string()]
-    } else {
-        browse_config.fields
-    };
-
     let mut app = App {
         rows,
         root: root.to_path_buf(),
-        columns,
+        views,
+        active_view,
         filter: String::new(),
         editing_filter: false,
-        filter_by: FilterBy::Filename,
+        filter_by: filter_fields[0],
+        filter_fields,
         selected: 0,
         reverse: false,
+        grouped_tables: HashSet::new(),
+        table_group_fields,
+        selecting_group_field: false,
+        selected_group_field: 0,
         message: format!("Scanning {}", root.display()),
     };
 
@@ -119,7 +152,7 @@ fn event_loop(terminal: &mut TuiTerminal, app: &mut App) -> Result<(), Box<dyn s
                         app.selected = 0;
                     }
                     KeyCode::Tab => {
-                        app.filter_by = next_filter_by(app.filter_by);
+                        app.filter_by = next_filter_by(&app.filter_fields, app.filter_by);
                         app.selected = 0;
                     }
                     KeyCode::Char(character) => {
@@ -131,16 +164,76 @@ fn event_loop(terminal: &mut TuiTerminal, app: &mut App) -> Result<(), Box<dyn s
                 continue;
             }
 
+            if app.selecting_group_field {
+                let fields = grouping_fields(app);
+                match key.code {
+                    KeyCode::Esc => app.selecting_group_field = false,
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        app.selected_group_field = app.selected_group_field.saturating_sub(1);
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        app.selected_group_field =
+                            (app.selected_group_field + 1).min(fields.len().saturating_sub(1));
+                    }
+                    KeyCode::Enter => {
+                        if let Some(field) = fields.get(app.selected_group_field) {
+                            let name = app.active_view().name.clone();
+                            app.table_group_fields.insert(name.clone(), field.clone());
+                            app.grouped_tables.insert(name);
+                            app.selected = 0;
+                            app.message = format!("Grouped table by {field}");
+                        }
+                        app.selecting_group_field = false;
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+
             match key.code {
                 KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
                 KeyCode::Char('/') => app.editing_filter = true,
+                KeyCode::Char('v') => {
+                    app.active_view = (app.active_view + 1) % app.views.len();
+                    app.selected = 0;
+                }
                 KeyCode::Char('f') => {
-                    app.filter_by = next_filter_by(app.filter_by);
+                    app.filter_by = next_filter_by(&app.filter_fields, app.filter_by);
                     app.selected = 0;
                 }
                 KeyCode::Char('s') => {
                     app.reverse = !app.reverse;
                     app.selected = 0;
+                }
+                KeyCode::Char('g') => {
+                    if app.active_view().mode == ViewMode::Table {
+                        let view_name = app.active_view().name.clone();
+                        if app.grouped_tables.remove(&view_name) {
+                            app.message = "Table grouping off".into();
+                        } else if app.table_group_fields.contains_key(&view_name) {
+                            app.grouped_tables.insert(view_name);
+                            app.message = "Table grouping on".into();
+                        } else {
+                            app.selecting_group_field = true;
+                            let fields = grouping_fields(app);
+                            app.selected_group_field = default_group_field_index(app, &fields);
+                        }
+                        app.selected = 0;
+                    } else {
+                        app.message = "Grouping field selection is available in table views".into();
+                    }
+                }
+                KeyCode::Char('G') => {
+                    if app.active_view().mode == ViewMode::Table {
+                        let fields = grouping_fields(app);
+                        let current = app.table_group_fields.get(&app.active_view().name);
+                        app.selected_group_field = current
+                            .and_then(|field| {
+                                fields.iter().position(|candidate| candidate == field)
+                            })
+                            .unwrap_or_else(|| default_group_field_index(app, &fields));
+                        app.selecting_group_field = !fields.is_empty();
+                    }
                 }
                 KeyCode::Down | KeyCode::Char('j') => {
                     if !visible.is_empty() {
@@ -193,7 +286,11 @@ fn draw(frame: &mut Frame<'_>, app: &App, visible: &[usize]) {
         format!("Filter by {}: {}", filter_name(app.filter_by), app.filter)
     };
     frame.render_widget(
-        Paragraph::new(filter_label).block(Block::default().borders(Borders::ALL).title("Zapnote")),
+        Paragraph::new(filter_label).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(format!("Zapnote · {}", app.active_view().name)),
+        ),
         chunks[0],
     );
 
@@ -201,48 +298,11 @@ fn draw(frame: &mut Frame<'_>, app: &App, visible: &[usize]) {
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(68), Constraint::Percentage(32)])
         .split(chunks[1]);
-    let header = Row::new(app.columns.iter().map(|field| field_label(field))).style(
-        Style::default()
-            .fg(Color::Cyan)
-            .add_modifier(Modifier::BOLD),
-    );
-    let rows = visible.iter().map(|index| {
-        let item = &app.rows[*index];
-        Row::new(app.columns.iter().map(|field| {
-            let value = item.field(field, &app.root);
-            let value = if field.eq_ignore_ascii_case("filename") && item.warning.is_some() {
-                format!("{value} ⚠")
-            } else {
-                value
-            };
-            Cell::from(value)
-        }))
-    });
-    let mut table_state = TableState::default();
-    if !visible.is_empty() {
-        table_state.select(Some(app.selected));
+    let mode = app.active_view().mode;
+    match mode {
+        ViewMode::Table => draw_table(frame, app, visible, panes[0]),
+        ViewMode::Kanban => draw_kanban(frame, app, visible, panes[0]),
     }
-    let column_count = app.columns.len().max(1) as u32;
-    let widths = vec![Constraint::Ratio(1, column_count); column_count as usize];
-    let table = Table::new(rows, widths)
-        .header(header)
-        .block(Block::default().borders(Borders::ALL).title(format!(
-            "Notes {} / {}  (filename {})",
-            visible.len(),
-            app.rows.len(),
-            if app.reverse {
-                "descending"
-            } else {
-                "ascending"
-            }
-        )))
-        .highlight_style(
-            Style::default()
-                .bg(Color::DarkGray)
-                .add_modifier(Modifier::BOLD),
-        )
-        .highlight_symbol("▶ ");
-    frame.render_stateful_widget(table, panes[0], &mut table_state);
 
     let preview = visible
         .get(app.selected)
@@ -265,8 +325,10 @@ fn draw(frame: &mut Frame<'_>, app: &App, visible: &[usize]) {
 
     let hint = if app.editing_filter {
         "Type to filter  Tab changes field  Enter finish  Esc clear"
+    } else if app.selecting_group_field {
+        "Choose grouping field  ↑/k or ↓/j move  Enter select  Esc cancel"
     } else {
-        "↑/↓ or j/k move  f field  / filter  Tab field  s order  Enter open  q quit"
+        "v view  arrows/j/k move  f field  / filter  Tab field  g group  G choose group field  s order  Enter open  q quit"
     };
     frame.render_widget(
         Paragraph::new(Line::from(vec![
@@ -275,6 +337,317 @@ fn draw(frame: &mut Frame<'_>, app: &App, visible: &[usize]) {
         ])),
         chunks[2],
     );
+    if app.selecting_group_field {
+        draw_group_field_picker(frame, app);
+    }
+}
+
+fn draw_table(frame: &mut Frame<'_>, app: &App, visible: &[usize], area: Rect) {
+    let view = app.active_view();
+    let group_field = app.table_group_fields.get(&view.name);
+    let grouping_enabled = app.grouped_tables.contains(&view.name) && group_field.is_some();
+    let header = Row::new(view.fields.iter().map(|field| field_label(field))).style(
+        Style::default()
+            .fg(Color::Cyan)
+            .add_modifier(Modifier::BOLD),
+    );
+    let make_note_row = |index: usize| {
+        let item = &app.rows[index];
+        Row::new(view.fields.iter().map(|field| {
+            let value = item.field(field, &app.root);
+            let value = if field.eq_ignore_ascii_case("filename") && item.warning.is_some() {
+                format!("{value} ⚠")
+            } else {
+                value
+            };
+            Cell::from(value)
+        }))
+    };
+    let mut rows = Vec::new();
+    let mut selected_row = None;
+    if grouping_enabled {
+        if let Some(group_field) = group_field.map(String::as_str) {
+            let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+            for (position, row_index) in visible.iter().enumerate() {
+                let value = app.rows[*row_index].field(group_field, &app.root);
+                groups
+                    .entry(if value.is_empty() {
+                        "(empty)".into()
+                    } else {
+                        value
+                    })
+                    .or_default()
+                    .push(position);
+            }
+            for (value, positions) in groups {
+                rows.push(
+                    Row::new([Cell::from(format!(
+                        "{}: {} ({})",
+                        field_label(group_field),
+                        value,
+                        positions.len()
+                    ))])
+                    .style(
+                        Style::default()
+                            .fg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                );
+                for position in positions {
+                    if position == app.selected {
+                        selected_row = Some(rows.len());
+                    }
+                    rows.push(make_note_row(visible[position]));
+                }
+            }
+        }
+    } else {
+        for (position, index) in visible.iter().enumerate() {
+            if position == app.selected {
+                selected_row = Some(rows.len());
+            }
+            rows.push(make_note_row(*index));
+        }
+    }
+    let mut state = TableState::default();
+    if let Some(selected_row) = selected_row {
+        state.select(Some(selected_row));
+    }
+    let count = view.fields.len().max(1) as u32;
+    let widths = vec![Constraint::Ratio(1, count); count as usize];
+    let table = Table::new(rows, widths)
+        .header(header)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(if grouping_enabled {
+                    format!(
+                        "Notes {} / {} · grouped by {}",
+                        visible.len(),
+                        app.rows.len(),
+                        group_field.unwrap()
+                    )
+                } else {
+                    format!("Notes {} / {}", visible.len(), app.rows.len())
+                }),
+        )
+        .highlight_style(
+            Style::default()
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD),
+        )
+        .highlight_symbol("▶ ");
+    frame.render_stateful_widget(table, area, &mut state);
+}
+
+fn grouping_fields(app: &App) -> Vec<String> {
+    let mut fields = BTreeSet::from([
+        "filename".to_string(),
+        "filepath".to_string(),
+        "tags".to_string(),
+    ]);
+    fields.extend(app.active_view().fields.iter().cloned());
+    for row in &app.rows {
+        fields.extend(row.fields.keys().cloned());
+    }
+    fields.into_iter().collect()
+}
+
+fn default_group_field_index(app: &App, fields: &[String]) -> usize {
+    app.active_view()
+        .fields
+        .iter()
+        .filter(|field| !matches!(field.to_ascii_lowercase().as_str(), "filename" | "filepath"))
+        .find_map(|field| fields.iter().position(|candidate| candidate == field))
+        .unwrap_or(0)
+}
+
+fn draw_group_field_picker(frame: &mut Frame<'_>, app: &App) {
+    let area = frame.size();
+    let width = area.width.saturating_sub(4).min(48);
+    let height = area.height.saturating_sub(4).min(18);
+    let popup = Rect {
+        x: area.x + area.width.saturating_sub(width) / 2,
+        y: area.y + area.height.saturating_sub(height) / 2,
+        width,
+        height,
+    };
+    let fields = grouping_fields(app);
+    let items = fields.iter().map(|field| ListItem::new(field.as_str()));
+    let mut state = ListState::default();
+    if !fields.is_empty() {
+        state.select(Some(app.selected_group_field.min(fields.len() - 1)));
+    }
+    frame.render_widget(Clear, popup);
+    frame.render_stateful_widget(
+        List::new(items)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title("Group table by field"),
+            )
+            .highlight_style(
+                Style::default()
+                    .bg(Color::DarkGray)
+                    .add_modifier(Modifier::BOLD),
+            )
+            .highlight_symbol("▶ "),
+        popup,
+        &mut state,
+    );
+}
+
+fn draw_kanban(frame: &mut Frame<'_>, app: &App, visible: &[usize], area: Rect) {
+    let view = app.active_view();
+    let Some(group_field) = view.group_by.as_deref() else {
+        frame.render_widget(Paragraph::new("Set group_by in this view's config"), area);
+        return;
+    };
+    let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (position, row_index) in visible.iter().enumerate() {
+        let value = app.rows[*row_index].field(group_field, &app.root);
+        groups
+            .entry(if value.is_empty() {
+                "(empty)".into()
+            } else {
+                value
+            })
+            .or_default()
+            .push(position);
+    }
+    if groups.is_empty() {
+        frame.render_widget(Paragraph::new("No matching notes"), area);
+        return;
+    }
+    let groups: Vec<_> = groups.into_iter().collect();
+    let lane_count = groups.len().min(area.width.max(1) as usize);
+    let lane_width = (area.width / lane_count as u16).max(1);
+    for (lane, (name, positions)) in groups.iter().take(lane_count).enumerate() {
+        let x = area.x + lane as u16 * lane_width;
+        let lane_area = Rect {
+            x,
+            y: area.y,
+            width: if lane + 1 == lane_count {
+                area.width.saturating_sub(lane as u16 * lane_width)
+            } else {
+                lane_width
+            },
+            height: area.height,
+        };
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .title(format!("{name} ({})", positions.len()));
+        let inner = block.inner(lane_area);
+        frame.render_widget(block, lane_area);
+        let items = positions.iter().map(|position| {
+            let note = &app.rows[visible[*position]];
+            let summary = view
+                .fields
+                .iter()
+                .filter(|f| {
+                    !f.eq_ignore_ascii_case("filename") && !f.eq_ignore_ascii_case(group_field)
+                })
+                .map(|f| format!("{}: {}", field_label(f), note.field(f, &app.root)))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let text = if *position == app.selected {
+                format!("▶ {}\n{}", note.filename, summary)
+            } else {
+                format!("{}\n{}", note.filename, summary)
+            };
+            ListItem::new(text).style(if *position == app.selected {
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+            })
+        });
+        frame.render_widget(List::new(items).block(Block::default()), inner);
+    }
+}
+
+fn parse_browse_config(
+    config: BrowseConfig,
+) -> Result<ParsedBrowseConfig, Box<dyn std::error::Error>> {
+    let mut filter_fields = Vec::new();
+    for field in &config.filter_fields {
+        let parsed = match field.to_ascii_lowercase().as_str() {
+            "filename" => FilterBy::Filename,
+            "filepath" => FilterBy::Filepath,
+            "tag" | "tags" => FilterBy::Tag,
+            _ => {
+                return Err(format!(
+                    "unknown browse filter field '{field}' (expected filename, filepath, or tags)"
+                )
+                .into())
+            }
+        };
+        if !filter_fields.contains(&parsed) {
+            filter_fields.push(parsed);
+        }
+    }
+    let filter_fields = if filter_fields.is_empty() {
+        vec![FilterBy::Filename, FilterBy::Filepath, FilterBy::Tag]
+    } else {
+        filter_fields
+    };
+    let (views, active) = if config.views.is_empty() {
+        let mode = parse_view_mode(&config.view)?;
+        if mode != ViewMode::Table {
+            return Err("legacy browse config supports only view = \"table\"; define named views for Kanban".into());
+        }
+        let views = vec![BrowseView {
+            name: "table".into(),
+            mode: ViewMode::Table,
+            fields: config.fields,
+            group_by: None,
+        }];
+        (views, 0)
+    } else {
+        let mut views = Vec::new();
+        for view in config.views {
+            let mode = parse_view_mode(&view.view_type)?;
+            if mode == ViewMode::Kanban && view.group_by.as_deref().unwrap_or("").trim().is_empty()
+            {
+                return Err(format!("Kanban view '{}' requires group_by", view.name).into());
+            }
+            if view.name.trim().is_empty() {
+                return Err("browse view names cannot be empty".into());
+            }
+            if views
+                .iter()
+                .any(|existing: &BrowseView| existing.name == view.name)
+            {
+                return Err(format!("duplicate browse view name '{}'", view.name).into());
+            }
+            views.push(BrowseView {
+                name: view.name,
+                mode,
+                fields: view.fields,
+                group_by: view.group_by.filter(|f| !f.trim().is_empty()),
+            });
+        }
+        let active = views
+            .iter()
+            .position(|view| view.name == config.view)
+            .ok_or_else(|| {
+                format!(
+                    "browse.view '{}' does not match a configured view name",
+                    config.view
+                )
+            })?;
+        (views, active)
+    };
+    Ok((views, active, filter_fields))
+}
+
+fn parse_view_mode(value: &str) -> Result<ViewMode, Box<dyn std::error::Error>> {
+    match value.to_ascii_lowercase().as_str() {
+        "table" => Ok(ViewMode::Table),
+        "kanban" => Ok(ViewMode::Kanban),
+        _ => Err(format!("unknown browse view type '{value}' (expected table or kanban)").into()),
+    }
 }
 
 fn visible_rows(app: &App) -> Vec<usize> {
@@ -426,12 +799,15 @@ fn yaml_scalar(value: &Value) -> Option<String> {
     }
 }
 
-fn next_filter_by(filter_by: FilterBy) -> FilterBy {
-    match filter_by {
-        FilterBy::Filename => FilterBy::Filepath,
-        FilterBy::Filepath => FilterBy::Tag,
-        FilterBy::Tag => FilterBy::Filename,
+fn next_filter_by(fields: &[FilterBy], filter_by: FilterBy) -> FilterBy {
+    if fields.len() <= 1 {
+        return fields.first().copied().unwrap_or(FilterBy::Filename);
     }
+    let current = fields
+        .iter()
+        .position(|field| *field == filter_by)
+        .unwrap_or(0);
+    fields[(current + 1) % fields.len()]
 }
 
 fn filter_name(filter_by: FilterBy) -> &'static str {

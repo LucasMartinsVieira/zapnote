@@ -20,9 +20,25 @@ pub struct Config {
 #[derive(Deserialize)]
 pub struct BrowseConfig {
     #[serde(default = "default_browse_view")]
+    /// Active view name; also acts as the legacy view type when `views` is empty.
     pub view: String,
     #[serde(default = "default_browse_fields")]
+    /// Legacy field list used when no named views are configured.
     pub fields: Vec<String>,
+    #[serde(default = "default_filter_fields")]
+    pub filter_fields: Vec<String>,
+    #[serde(default)]
+    pub views: Vec<BrowseViewConfig>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct BrowseViewConfig {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub view_type: String,
+    #[serde(default = "default_browse_fields")]
+    pub fields: Vec<String>,
+    pub group_by: Option<String>,
 }
 
 impl Default for BrowseConfig {
@@ -30,6 +46,8 @@ impl Default for BrowseConfig {
         Self {
             view: default_browse_view(),
             fields: default_browse_fields(),
+            filter_fields: default_filter_fields(),
+            views: Vec::new(),
         }
     }
 }
@@ -40,6 +58,14 @@ fn default_browse_view() -> String {
 
 fn default_browse_fields() -> Vec<String> {
     vec!["filename".to_string(), "tags".to_string()]
+}
+
+fn default_filter_fields() -> Vec<String> {
+    vec![
+        "filename".to_string(),
+        "filepath".to_string(),
+        "tags".to_string(),
+    ]
 }
 
 #[derive(Deserialize)]

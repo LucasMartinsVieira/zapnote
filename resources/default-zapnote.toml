@@ -29,5 +29,11 @@ movie_template = "movie"
 
 # Global configuration for `zn browse`.
 [browse]
-view = "table"                  # Supported: table
-fields = ["filename", "tags"] # Frontmatter fields can also be listed here, e.g. "author".
+view = "table" # Active profile name; press `v` in zn browse to cycle profiles.
+filter_fields = ["filename", "filepath", "tags"]
+
+[[browse.views]]
+name = "table"
+type = "table"
+fields = ["filename", "tags"]
+# group_by = "bookStatus" # Initial field for grouping; off until enabled with `g`.
