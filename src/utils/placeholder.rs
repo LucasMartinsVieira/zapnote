@@ -8,7 +8,6 @@ pub struct TemplateContext {
     pub title: String,
     pub now: DateTime<Local>,
     pub reference_date: NaiveDate,
-    pub values: HashMap<String, String>,
 }
 
 impl TemplateContext {
@@ -17,13 +16,7 @@ impl TemplateContext {
             title,
             now: Local::now(),
             reference_date,
-            values: HashMap::new(),
         }
-    }
-
-    pub fn with_values(mut self, values: HashMap<String, String>) -> Self {
-        self.values = values;
-        self
     }
 }
 
@@ -44,10 +37,6 @@ impl Placeholder {
     }
 
     fn render_placeholder(raw: &str, context: &TemplateContext) -> Option<String> {
-        if let Some(value) = context.values.get(raw) {
-            return Some(value.clone());
-        }
-
         if raw == "title" {
             return Some(context.title.clone());
         }
@@ -103,7 +92,7 @@ impl Placeholder {
         Some(format_datetime(context.now, format))
     }
 
-    fn parse_attributes(attributes: &str) -> std::collections::HashMap<String, String> {
+    fn parse_attributes(attributes: &str) -> HashMap<String, String> {
         let regex = Regex::new(r#"([a-zA-Z_]+)\s*=\s*"([^"]*)""#).unwrap();
 
         regex

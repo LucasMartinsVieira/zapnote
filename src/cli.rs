@@ -34,8 +34,6 @@ pub enum SubCommand {
     /// Create a journal note
     #[command(alias = "j")]
     Journal(JournalArgs),
-    /// Search media metadata and create a media note
-    Media(MediaArgs),
     /// Browse Markdown notes in a terminal table
     Browse(BrowseArgs),
     /// Generate shell completion scripts
@@ -63,23 +61,9 @@ pub struct JournalArgs {
 }
 
 #[derive(Args)]
-pub struct MediaArgs {
-    #[arg(value_enum)]
-    pub media_type: MediaType,
-    #[arg(required = true, num_args = 1..)]
-    pub query: Vec<String>,
-}
-
-#[derive(Args)]
 pub struct BrowseArgs {
     /// Vault or notes directory to scan (defaults to note_folder_path)
     pub root: Option<PathBuf>,
-}
-
-#[derive(Clone, Copy, clap::ValueEnum)]
-pub enum MediaType {
-    Book,
-    Movie,
 }
 
 #[derive(Args)]

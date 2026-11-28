@@ -13,7 +13,6 @@ use std::{
 pub struct Config {
     pub general: GeneralConfig,
     pub journal: Option<Vec<JournalConfig>>,
-    pub media: Option<MediaConfig>,
     pub browse: Option<BrowseConfig>,
 }
 
@@ -66,32 +65,6 @@ fn default_filter_fields() -> Vec<String> {
         "filepath".to_string(),
         "tags".to_string(),
     ]
-}
-
-#[derive(Deserialize)]
-pub struct MediaConfig {
-    #[serde(default = "default_book_template")]
-    pub book_template: String,
-    #[serde(default = "default_movie_template")]
-    pub movie_template: String,
-    pub omdb_api_key: Option<String>,
-}
-
-impl Default for MediaConfig {
-    fn default() -> Self {
-        Self {
-            book_template: default_book_template(),
-            movie_template: default_movie_template(),
-            omdb_api_key: None,
-        }
-    }
-}
-
-fn default_book_template() -> String {
-    "book".to_string()
-}
-fn default_movie_template() -> String {
-    "movie".to_string()
 }
 
 #[derive(Deserialize)]
